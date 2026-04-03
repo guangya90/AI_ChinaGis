@@ -1,0 +1,16 @@
+{
+  "name": "china-map-visualization",
+  "version": "1.0.0",
+  "description": "中国省份面积可视化 - ECharts地图截图工具",
+  "main": "screenshot.js",
+  "scripts": {
+    "screenshot": "node screenshot.js",
+    "start": "npx http-server -p 8080 -o"
+  },
+  "dependencies": {
+    "puppeteer": "^21.0.0"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1"
+  }
+}

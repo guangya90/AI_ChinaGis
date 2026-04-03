@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中国省份地图 - 面积可视化</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Microsoft YaHei', sans-serif;
+            background: #f5f5f5;
+        }
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+        .sidebar {
+            width: 280px;
+            background: #fff;
+            padding: 20px;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+            overflow-y: auto;
+        }
+        .sidebar h2 {
+            font-size: 18px;
+            margin-bottom: 15px;
+            color: #333;
+            border-bottom: 2px solid #1890ff;
+            padding-bottom: 10px;
+        }
+        .province-list {
+            list-style: none;
+        }
+        .province-list li {
+            padding: 10px 15px;
+            cursor: pointer;
+            border-radius: 4px;
+            margin-bottom: 5px;
+            transition: all 0.3s;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .province-list li:hover {
+            background: #e6f7ff;
+        }
+        .province-list li.active {
+            background: #1890ff;
+            color: #fff;
+        }
+        .province-list li .color-box {
+            width: 16px;
+            height: 16px;
+            border-radius: 3px;
+            margin-right: 8px;
+            border: 1px solid #ddd;
+            flex-shrink: 0;
+        }
+        .province-list li .name-area {
+            flex: 1;
+            display: flex;
+            justify-content: space-between;
+        }
+        .province-list li .area {
+            font-size: 12px;
+            color: #999;
+        }
+        .province-list li.active .area {
+            color: #fff;
+        }
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        .header {
+            background: #fff;
+            padding: 15px 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .header h1 {
+            font-size: 20px;
+            color: #333;
+        }
+        .current-province {
+            font-size: 14px;
+            color: #1890ff;
+            font-weight: bold;
+        }
+        #map-container {
+            flex: 1;
+            background: #fff;
+            margin: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .btn-group {
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+        }
+        .btn-primary {
+            background: #1890ff;
+            color: #fff;
+        }
+        .btn-primary:hover {
+            background: #40a9ff;
+        }
+        .btn-success {
+            background: #52c41a;
+            color: #fff;
+        }
+        .btn-success:hover {
+            background: #73d13d;
+        }
+        .btn-default {
+            background: #f0f0f0;
+            color: #333;
+        }
+        .btn-default:hover {
+            background: #d9d9d9;
+        }
+        .loading {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.8);
+            color: #fff;
+            padding: 20px 40px;
+            border-radius: 8px;
+            font-size: 16px;
+            z-index: 1000;
+        }
+        .progress {
+            margin-top: 10px;
+            font-size: 14px;
+            color: #ffd700;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <h2>省份列表</h2>
+            <ul class="province-list" id="provinceList">
+                <li data-province="china" class="active" onclick="resetView()">
+                    <div class="color-box" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);"></div>
+                    <div class="name-area">
+                        <span>全国</span>
+                        <span class="area">960万km²</span>
+                    </div>
+                </li>
+            </ul>
+        </div>
+        <div class="main-content">
+            <div class="header">
+                <h1>中国省份面积可视化</h1>
+                <div class="btn-group">
+                    <button class="btn btn-default" onclick="resetView()">重置视图</button>
+                    <button class="btn btn-primary" onclick="screenshot()">截图当前</button>
+                    <button class="btn btn-success" onclick="screenshotAll()">批量截图(35张)</button>
+                </div>
+                <span class="current-province" id="currentProvince">当前：全国</span>
+            </div>
+            <div id="map-container"></div>
+        </div>
+    </div>
+    <div class="loading" id="loading" style="display: none;">
+        <span id="loadingText">加载中...</span>
+        <div class="progress" id="progress"></div>
+    </div>
+
+    <script>
+        // 省份数据 - 名称与GIS文件中的fence_name一致
+        const provinceData = [
+            { name: '北京市', area: 16410, displayName: '北京' },
+            { name: '天津市', area: 11966, displayName: '天津' },
+            { name: '河北省', area: 188800, displayName: '河北' },
+            { name: '山西省', area: 156700, displayName: '山西' },
+            { name: '内蒙古自治区', area: 1183000, displayName: '内蒙古' },
+            { name: '辽宁省', area: 148000, displayName: '辽宁' },
+            { name: '吉林省', area: 191000, displayName: '吉林' },
+            { name: '黑龙江省', area: 473000, displayName: '黑龙江' },
+            { name: '上海市', area: 6340, displayName: '上海' },
+            { name: '江苏省', area: 107200, displayName: '江苏' },
+            { name: '浙江省', area: 105500, displayName: '浙江' },
+            { name: '安徽省', area: 140100, displayName: '安徽' },
+            { name: '福建省', area: 124000, displayName: '福建' },
+            { name: '江西省', area: 166900, displayName: '江西' },
+            { name: '山东省', area: 157900, displayName: '山东' },
+            { name: '河南省', area: 167000, displayName: '河南' },
+            { name: '湖北省', area: 185900, displayName: '湖北' },
+            { name: '湖南省', area: 211800, displayName: '湖南' },
+            { name: '广东省', area: 179800, displayName: '广东' },
+            { name: '广西壮族自治区', area: 237600, displayName: '广西' },
+            { name: '海南省', area: 35400, displayName: '海南' },
+            { name: '重庆市', area: 82400, displayName: '重庆' },
+            { name: '四川省', area: 486000, displayName: '四川' },
+            { name: '贵州省', area: 176100, displayName: '贵州' },
+            { name: '云南省', area: 394000, displayName: '云南' },
+            { name: '西藏自治区', area: 1228400, displayName: '西藏' },
+            { name: '陕西省', area: 205800, displayName: '陕西' },
+            { name: '甘肃省', area: 453700, displayName: '甘肃' },
+            { name: '青海省', area: 721200, displayName: '青海' },
+            { name: '宁夏回族自治区', area: 66400, displayName: '宁夏' },
+            { name: '新疆维吾尔自治区', area: 1664900, displayName: '新疆' },
+            { name: '台湾省', area: 36000, displayName: '台湾' },
+            { name: '香港特别行政区', area: 1106, displayName: '香港' },
+            { name: '澳门特别行政区', area: 33, displayName: '澳门' }
+        ];
+
+        // 为每个省份生成随机颜色
+        function generateRandomColors() {
+            const colors = {};
+            const hueStep = 360 / provinceData.length;
+
+            provinceData.forEach((p, i) => {
+                const hue = (i * hueStep + Math.random() * 20) % 360;
+                const saturation = 55 + Math.random() * 35;
+                const lightness = 45 + Math.random() * 20;
+                colors[p.name] = `hsl(${Math.round(hue)}, ${Math.round(saturation)}%, ${Math.round(lightness)}%)`;
+            });
+
+            return colors;
+        }
+
+        let myChart = null;
+        let currentProvince = 'china';
+        let gisData = null;
+        let provinceColors = {};
+        let provinceGeoJSONMap = {}; // 存储每个省份的GeoJSON
+
+        // 格式化面积显示
+        function formatArea(area) {
+            if (area >= 10000) {
+                return (area / 10000).toFixed(1) + '万km²';
+            }
+            return area.toLocaleString() + 'km²';
+        }
+
+        // 初始化省份列表
+        function initProvinceList() {
+            provinceColors = generateRandomColors();
+            const listEl = document.getElementById('provinceList');
+
+            provinceData.forEach((province) => {
+                const li = document.createElement('li');
+                li.dataset.province = province.name;
+                const color = provinceColors[province.name];
+                li.innerHTML = `
+                    <div class="color-box" style="background: ${color};"></div>
+                    <div class="name-area">
+                        <span>${province.displayName}</span>
+                        <span class="area">${formatArea(province.area)}</span>
+                    </div>
+                `;
+                li.onclick = () => selectProvince(province);
+                listEl.appendChild(li);
+            });
+        }
+
+        // 加载本地GIS数据
+        async function loadLocalGISData() {
+            try {
+                showLoading('加载地图数据...');
+                const response = await fetch('china_gis.json');
+                gisData = await response.json();
+                console.log('GIS数据加载成功，共', gisData.length, '个省份');
+
+                // 存储每个省份的GeoJSON
+                gisData.forEach(item => {
+                    provinceGeoJSONMap[item.fence_name] = JSON.parse(item.st_asgeojson);
+                });
+
+                // 转换为全国GeoJSON格式
+                const chinaGeoJSON = convertToGeoJSON(gisData);
+                echarts.registerMap('china', chinaGeoJSON);
+
+                hideLoading();
+                renderChinaMap();
+            } catch (error) {
+                console.error('加载GIS数据失败:', error);
+                showLoading('加载失败: ' + error.message);
+            }
+        }
+
+        // 将本地数据转换为GeoJSON格式
+        function convertToGeoJSON(data) {
+            const features = data.map(item => {
+                const geometry = JSON.parse(item.st_asgeojson);
+                return {
+                    type: 'Feature',
+                    properties: { name: item.fence_name },
+                    geometry: geometry
+                };
+            });
+
+            return {
+                type: 'FeatureCollection',
+                features: features
+            };
+        }
+
+        // 渲染全国地图
+        function renderChinaMap() {
+            const container = document.getElementById('map-container');
+
+            if (myChart) {
+                myChart.dispose();
+            }
+
+            myChart = echarts.init(container);
+
+            const data = provinceData.map(p => ({
+                name: p.name,
+                value: p.area,
+                itemStyle: {
+                    areaColor: provinceColors[p.name] || '#ccc'
+                }
+            }));
+
+            const option = {
+                backgroundColor: '#fff',
+                title: {
+                    text: '中国行政区划地图',
+                    subtext: '总面积：960万平方公里 | 每个省份随机着色',
+                    left: 'center',
+                    top: 20,
+                    textStyle: { fontSize: 28, fontWeight: 'bold', color: '#333' },
+                    subtextStyle: { fontSize: 14, color: '#666' }
+                },
+                tooltip: {
+                    trigger: 'item',
+                    backgroundColor: 'rgba(255,255,255,0.95)',
+                    borderColor: '#ddd',
+                    borderWidth: 1,
+                    textStyle: { color: '#333' },
+                    formatter: function(params) {
+                        if (params.data) {
+                            const province = provinceData.find(p => p.name === params.name);
+                            const displayName = province ? province.displayName : params.name;
+                            const color = provinceColors[params.name] || '#1890ff';
+                            return `<div style="padding: 5px;">
+                                <div style="display:flex;align-items:center;margin-bottom:5px;">
+                                    <span style="display:inline-block;width:12px;height:12px;background:${color};border-radius:2px;margin-right:8px;"></span>
+                                    <strong style="font-size:16px;">${displayName}</strong>
+                                </div>
+                                <div style="color:#666;">面积：${formatArea(params.data.value)}</div>
+                            </div>`;
+                        }
+                        return params.name;
+                    }
+                },
+                series: [{
+                    name: '省份面积',
+                    type: 'map',
+                    map: 'china',
+                    roam: true,
+                    zoom: 1.2,
+                    layoutCenter: ['50%', '52%'],
+                    layoutSize: '90%',
+                    label: {
+                        show: true,
+                        fontSize: 10,
+                        fontWeight: 'bold',
+                        color: '#333',
+                        formatter: function(params) {
+                            if (params.data) {
+                                const province = provinceData.find(p => p.name === params.name);
+                                const displayName = province ? province.displayName : params.name;
+                                const areaText = params.data.value >= 10000
+                                    ? (params.data.value / 10000).toFixed(1) + '万'
+                                    : params.data.value.toLocaleString();
+                                return `${displayName}\n${areaText}km²`;
+                            }
+                            return params.name;
+                        }
+                    },
+                    emphasis: {
+                        label: { show: true, fontSize: 14, fontWeight: 'bold', color: '#000' },
+                        itemStyle: { areaColor: '#ffd700', shadowBlur: 30, shadowColor: 'rgba(0, 0, 0, 0.5)', borderWidth: 3, borderColor: '#fff' }
+                    },
+                    itemStyle: { borderColor: '#fff', borderWidth: 2, shadowBlur: 3, shadowColor: 'rgba(0, 0, 0, 0.2)' },
+                    data: data
+                }]
+            };
+
+            myChart.setOption(option);
+
+            // 点击事件 - 切换到省份地图
+            myChart.on('click', function(params) {
+                if (params.componentType === 'series') {
+                    const province = provinceData.find(p => p.name === params.name);
+                    if (province) {
+                        selectProvince(province);
+                    }
+                }
+            });
+
+            document.getElementById('currentProvince').textContent = '当前：全国';
+        }
+
+        // 渲染单个省份地图
+        function renderProvinceMap(province) {
+            const container = document.getElementById('map-container');
+
+            if (myChart) {
+                myChart.dispose();
+            }
+
+            myChart = echarts.init(container);
+
+            // 获取该省份的GeoJSON
+            const provinceGeometry = provinceGeoJSONMap[province.name];
+
+            if (!provinceGeometry) {
+                console.error('未找到省份GeoJSON:', province.name);
+                alert('未找到该省份的地图数据');
+                return;
+            }
+
+            // 注册省份地图
+            const provinceFeature = {
+                type: 'Feature',
+                properties: { name: province.name },
+                geometry: provinceGeometry
+            };
+
+            const provinceGeoJSON = {
+                type: 'FeatureCollection',
+                features: [provinceFeature]
+            };
+
+            const mapId = 'province_' + province.name;
+            echarts.registerMap(mapId, provinceGeoJSON);
+
+            const color = provinceColors[province.name] || '#1890ff';
+
+            const option = {
+                backgroundColor: '#fff',
+                title: {
+                    text: province.displayName,
+                    subtext: `面积：${formatArea(province.area)}`,
+                    left: 'center',
+                    top: 20,
+                    textStyle: { fontSize: 32, fontWeight: 'bold', color: '#333' },
+                    subtextStyle: { fontSize: 16, color: '#666' }
+                },
+                tooltip: {
+                    trigger: 'item',
+                    formatter: `<strong>${province.displayName}</strong><br/>面积：${formatArea(province.area)}`
+                },
+                series: [{
+                    name: province.displayName,
+                    type: 'map',
+                    map: mapId,
+                    roam: true,
+                    zoom: 1,
+                    layoutCenter: ['50%', '55%'],
+                    layoutSize: '85%',
+                    label: {
+                        show: true,
+                        fontSize: 14,
+                        fontWeight: 'bold',
+                        color: '#333',
+                        formatter: function(params) {
+                            const areaText = province.area >= 10000
+                                ? (province.area / 10000).toFixed(1) + '万'
+                                : province.area.toLocaleString();
+                            return `${province.displayName}\n${areaText}km²`;
+                        }
+                    },
+                    emphasis: {
+                        label: { show: true, fontSize: 18, fontWeight: 'bold', color: '#000' },
+                        itemStyle: { areaColor: '#ffd700', shadowBlur: 20, shadowColor: 'rgba(0, 0, 0, 0.5)' }
+                    },
+                    itemStyle: {
+                        areaColor: color,
+                        borderColor: '#fff',
+                        borderWidth: 2,
+                        shadowBlur: 5,
+                        shadowColor: 'rgba(0, 0, 0, 0.3)'
+                    },
+                    data: [{
+                        name: province.name,
+                        value: province.area,
+                        itemStyle: { areaColor: color }
+                    }]
+                }]
+            };
+
+            myChart.setOption(option);
+            document.getElementById('currentProvince').textContent = '当前：' + province.displayName;
+        }
+
+        // 选择省份
+        function selectProvince(province) {
+            // 更新列表选中状态
+            document.querySelectorAll('.province-list li').forEach(li => {
+                li.classList.remove('active');
+                if (li.dataset.province === province.name) {
+                    li.classList.add('active');
+                }
+            });
+
+            currentProvince = province.name;
+
+            // 渲染单个省份地图
+            renderProvinceMap(province);
+        }
+
+        // 重置视图
+        function resetView() {
+            document.querySelectorAll('.province-list li').forEach(li => {
+                li.classList.remove('active');
+                if (li.dataset.province === 'china') {
+                    li.classList.add('active');
+                }
+            });
+            currentProvince = 'china';
+            renderChinaMap();
+        }
+
+        // 显示加载状态
+        function showLoading(text) {
+            document.getElementById('loadingText').textContent = text;
+            document.getElementById('loading').style.display = 'block';
+        }
+
+        // 隐藏加载状态
+        function hideLoading() {
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        // 更新进度
+        function updateProgress(current, total, text) {
+            document.getElementById('progress').textContent = `[${current}/${total}] ${text}`;
+        }
+
+        // 截图当前视图
+        function screenshot() {
+            if (myChart) {
+                const url = myChart.getDataURL({
+                    type: 'png',
+                    pixelRatio: 2,
+                    backgroundColor: '#fff'
+                });
+
+                const link = document.createElement('a');
+                const province = provinceData.find(p => p.name === currentProvince);
+                const name = province ? province.displayName : '全国';
+                link.download = `中国地图_${name}_${Date.now()}.png`;
+                link.href = url;
+                link.click();
+            }
+        }
+
+        // 批量截图 - 全国 + 34个省份
+        async function screenshotAll() {
+            const allProvinces = [{ name: '全国', area: 9600000, displayName: '全国', isChina: true }, ...provinceData];
+            const total = allProvinces.length;
+            const screenshots = [];
+
+            showLoading('准备批量截图...');
+            updateProgress(0, total, '初始化...');
+
+            for (let i = 0; i < total; i++) {
+                const province = allProvinces[i];
+
+                updateProgress(i + 1, total, `正在截取: ${province.displayName || province.name}`);
+
+                // 渲染对应的地图
+                if (province.isChina) {
+                    renderChinaMap();
+                } else {
+                    renderProvinceMap(province);
+                }
+
+                // 等待渲染完成
+                await new Promise(resolve => setTimeout(resolve, 500));
+
+                // 获取截图数据
+                const url = myChart.getDataURL({
+                    type: 'png',
+                    pixelRatio: 2,
+                    backgroundColor: '#fff'
+                });
+
+                screenshots.push({
+                    name: province.displayName || province.name,
+                    url: url
+                });
+            }
+
+            hideLoading();
+
+            // 下载所有截图
+            console.log('截图完成，开始下载...');
+            for (let i = 0; i < screenshots.length; i++) {
+                const s = screenshots[i];
+                await new Promise(resolve => setTimeout(resolve, 300));
+
+                const link = document.createElement('a');
+                link.download = `${String(i + 1).padStart(2, '0')}_${s.name}.png`;
+                link.href = s.url;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+
+            alert(`已完成 ${total} 张截图下载！`);
+        }
+
+        // 窗口大小变化时重绘
+        window.addEventListener('resize', function() {
+            if (myChart) {
+                myChart.resize();
+            }
+        });
+
+        // 初始化
+        initProvinceList();
+        loadLocalGISData();
+    </script>
+</body>
+</html>
